@@ -29,8 +29,10 @@
   "dependencies": {
     "dotenv": "^16.3.1",
     "node-fetch": "^3.3.2",
-    "puppeteer": "^21.6.1",
     "snoowrap": "^1.23.0"
+  },
+  "optionalDependencies": {
+    "puppeteer": "^21.6.1"
   },
   "devDependencies": {},
   "engines": {

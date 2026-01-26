@@ -61,24 +61,16 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts --omit=optional
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: true
 
-      # Install Puppeteer dependencies for screenshots
-      - name: Install Puppeteer dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libnss3 \
-            libatk1.0-0 \
-            libatk-bridge2.0-0 \
-            libcups2 \
-            libdrm2 \
-            libxkbcommon0 \
-            libxcomposite1 \
-            libxdamage1 \
-            libxrandr2 \
-            libgbm1 \
-            libasound2
+      # Skip Puppeteer dependencies - not needed for Discord posts
+      # Uncomment if you need screenshots later
+      # - name: Install Puppeteer dependencies
+      #   run: |
+      #     sudo apt-get update
+      #     sudo apt-get install -y libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libasound2
 
       # Determine content type based on schedule or manual input
       - name: Determine content type
