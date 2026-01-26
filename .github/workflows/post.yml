@@ -115,9 +115,11 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DRY_RUN: ${{ steps.content.outputs.dry_run }}
         run: |
-          node src/index.js \
-            --type=${{ steps.content.outputs.type }} \
-            --platform=${{ steps.content.outputs.platform }}
+          echo "Content type: ${{ steps.content.outputs.type }}"
+          echo "Platform: ${{ steps.content.outputs.platform }}"
+          echo "Dry run: ${{ steps.content.outputs.dry_run }}"
+          echo "Discord webhook configured: $([ -n \"$DISCORD_WEBHOOK_URL\" ] && echo 'yes' || echo 'no')"
+          node src/index.js --type=${{ steps.content.outputs.type }}
 
       - name: Upload logs
         if: always()
