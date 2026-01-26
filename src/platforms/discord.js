@@ -1,6 +1,6 @@
 /**
  * Discord Platform Module
- * Posts content to Discord using webhooks
+ * Posts images and content to Discord using webhooks
  * 
  * SETUP INSTRUCTIONS:
  * 
@@ -20,10 +20,100 @@
  */
 
 import fetch from 'node-fetch';
+import fs from 'fs';
 import { logPost } from '../utils/logger.js';
 
 /**
- * Post to Discord webhook
+ * Post an image with caption to Discord
+ * @param {Buffer|string} image - Image buffer or file path
+ * @param {string} caption - Text caption for the image
+ * @param {Object} options - Additional options
+ */
+export async function postImageToDiscord(image, caption, options = {}) {
+  const webhookUrl = options.webhookUrl || process.env.DISCORD_WEBHOOK_URL;
+  const isDryRun = process.env.DRY_RUN === 'true' || options.dryRun;
+  
+  if (!webhookUrl) {
+    throw new Error('Discord webhook URL not configured. See discord.js for setup instructions.');
+  }
+  
+  console.log(`[Discord] ${isDryRun ? '[DRY RUN] ' : ''}Posting image to webhook`);
+  
+  if (isDryRun) {
+    console.log('[Discord] Caption:', caption);
+    console.log('[Discord] Image:', typeof image === 'string' ? image : `Buffer (${image.length} bytes)`);
+    
+    await logPost({
+      platform: 'discord',
+      type: options.type || 'image',
+      content: caption?.substring(0, 100),
+      hasImage: true,
+      dryRun: true
+    });
+    
+    return { success: true, dryRun: true };
+  }
+  
+  try {
+    // Get image buffer
+    const imageBuffer = typeof image === 'string' ? fs.readFileSync(image) : image;
+    const filename = options.filename || 'stats.png';
+    
+    // Build multipart form data manually
+    const boundary = '----WebKitFormBoundary' + Math.random().toString(36).slice(2);
+    
+    const payload = {
+      username: options.username || 'Animal Battle Stats',
+      avatar_url: options.avatarUrl || 'https://animalbattlestats.com/images/logo.png',
+      content: caption || ''
+    };
+    
+    // Construct the multipart body
+    let body = '';
+    body += `--${boundary}\r\n`;
+    body += `Content-Disposition: form-data; name="payload_json"\r\n\r\n`;
+    body += JSON.stringify(payload) + '\r\n';
+    body += `--${boundary}\r\n`;
+    body += `Content-Disposition: form-data; name="file"; filename="${filename}"\r\n`;
+    body += `Content-Type: image/png\r\n\r\n`;
+    
+    // Combine text and binary parts
+    const textPart = Buffer.from(body, 'utf-8');
+    const endPart = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf-8');
+    const fullBody = Buffer.concat([textPart, imageBuffer, endPart]);
+    
+    const response = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/form-data; boundary=${boundary}`
+      },
+      body: fullBody
+    });
+    
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Discord API error: ${response.status} - ${errorText}`);
+    }
+    
+    console.log('[Discord] Image posted successfully');
+    
+    await logPost({
+      platform: 'discord',
+      type: options.type || 'image',
+      content: caption?.substring(0, 100),
+      hasImage: true
+    });
+    
+    return { success: true };
+    
+  } catch (error) {
+    console.error('[Discord] Error posting image:', error.message);
+    throw error;
+  }
+}
+
+/**
+ * Post text/embed to Discord webhook (legacy support)
  * @param {Object} content - Content to post
  * @param {Object} options - Additional options
  */
@@ -106,177 +196,37 @@ export async function postToDiscord(content, options = {}) {
 }
 
 /**
- * Create a rich embed for Discord
- * @param {Object} options - Embed options
- * @returns {Object} Discord embed object
- */
-export function createEmbed(options) {
-  const embed = {
-    type: 'rich'
-  };
-  
-  if (options.title) embed.title = options.title.substring(0, 256);
-  if (options.description) embed.description = options.description.substring(0, 4096);
-  if (options.url) embed.url = options.url;
-  if (options.color) embed.color = options.color;
-  if (options.timestamp) embed.timestamp = options.timestamp;
-  
-  if (options.author) {
-    embed.author = {
-      name: options.author.name?.substring(0, 256),
-      url: options.author.url,
-      icon_url: options.author.iconUrl
-    };
-  }
-  
-  if (options.thumbnail) {
-    embed.thumbnail = { url: options.thumbnail };
-  }
-  
-  if (options.image) {
-    embed.image = { url: options.image };
-  }
-  
-  if (options.footer) {
-    embed.footer = {
-      text: options.footer.text?.substring(0, 2048),
-      icon_url: options.footer.iconUrl
-    };
-  }
-  
-  if (options.fields && options.fields.length > 0) {
-    embed.fields = options.fields.slice(0, 25).map(field => ({
-      name: field.name?.substring(0, 256) || '\u200b',
-      value: field.value?.substring(0, 1024) || '\u200b',
-      inline: !!field.inline
-    }));
-  }
-  
-  return embed;
-}
-
-/**
- * Post an animal spotlight to Discord
- * @param {Object} spotlight - Spotlight content from animalSpotlight.js
- */
-export async function postSpotlight(spotlight, options = {}) {
-  if (spotlight.embed) {
-    return postToDiscord(spotlight, { ...options, type: 'spotlight' });
-  }
-  
-  // Create embed from spotlight data
-  const embed = createEmbed({
-    title: spotlight.title,
-    description: spotlight.body.substring(0, 2000),
-    url: spotlight.url,
-    color: 0x4CAF50,
-    thumbnail: spotlight.imageUrl,
-    footer: { text: 'Animal Battle Stats Database | animalbattlestats.com' },
-    timestamp: new Date().toISOString()
-  });
-  
-  return postToDiscord({ embed }, { ...options, type: 'spotlight' });
-}
-
-/**
- * Post a matchup to Discord
- * @param {Object} matchup - Matchup content from matchups.js
- */
-export async function postMatchup(matchup, options = {}) {
-  if (matchup.embed) {
-    return postToDiscord(matchup, { ...options, type: 'matchup' });
-  }
-  
-  const embed = createEmbed({
-    title: matchup.title,
-    description: matchup.body.substring(0, 2000),
-    url: matchup.compareUrl,
-    color: 0xFF5722,
-    footer: { text: 'Animal Battle Stats | animalbattlestats.com' },
-    timestamp: new Date().toISOString()
-  });
-  
-  return postToDiscord({ embed }, { ...options, type: 'matchup' });
-}
-
-/**
- * Post rankings to Discord
- * @param {Object} rankings - Rankings content from rankings.js
- */
-export async function postRankings(rankings, options = {}) {
-  if (rankings.embed) {
-    return postToDiscord(rankings, { ...options, type: 'rankings' });
-  }
-  
-  const embed = createEmbed({
-    title: rankings.title,
-    description: rankings.body.substring(0, 2000),
-    url: rankings.url,
-    color: 0xFFD700,
-    footer: { text: 'Animal Battle Stats | animalbattlestats.com' },
-    timestamp: new Date().toISOString()
-  });
-  
-  return postToDiscord({ embed }, { ...options, type: 'rankings' });
-}
-
-/**
- * Post a fun fact to Discord
- * @param {Object} fact - Fun fact content from funFacts.js
- */
-export async function postFunFact(fact, options = {}) {
-  if (fact.embed) {
-    return postToDiscord(fact, { ...options, type: 'funfact' });
-  }
-  
-  const embed = createEmbed({
-    title: fact.title,
-    description: fact.body.substring(0, 2000),
-    url: fact.url,
-    color: 0x9C27B0,
-    thumbnail: fact.imageUrl,
-    footer: { text: 'Animal Battle Stats | animalbattlestats.com' },
-    timestamp: new Date().toISOString()
-  });
-  
-  return postToDiscord({ embed }, { ...options, type: 'funfact' });
-}
-
-/**
- * Test Discord webhook connection
+ * Test webhook connection
  */
 export async function testConnection() {
   const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
   
   if (!webhookUrl) {
-    console.error('[Discord] No webhook URL configured');
-    return false;
+    return { success: false, error: 'DISCORD_WEBHOOK_URL not set' };
   }
   
   try {
-    // Just validate the webhook exists by extracting info
+    // Get webhook info
     const response = await fetch(webhookUrl);
-    
-    if (response.ok) {
-      const data = await response.json();
-      console.log(`[Discord] Webhook connected: ${data.name} in #${data.channel_id}`);
-      return true;
-    } else {
-      console.error('[Discord] Invalid webhook URL');
-      return false;
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
     }
+    
+    const data = await response.json();
+    console.log(`[Discord] Webhook connected: ${data.name} in #${data.channel_id}`);
+    
+    return { 
+      success: true, 
+      name: data.name,
+      channelId: data.channel_id
+    };
   } catch (error) {
-    console.error('[Discord] Connection test failed:', error.message);
-    return false;
+    return { success: false, error: error.message };
   }
 }
 
 export default {
   postToDiscord,
-  createEmbed,
-  postSpotlight,
-  postMatchup,
-  postRankings,
-  postFunFact,
+  postImageToDiscord,
   testConnection
 };

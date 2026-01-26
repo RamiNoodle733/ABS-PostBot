@@ -7,6 +7,8 @@ node_modules/
 
 # Screenshots and generated images
 screenshots/
+generated/
+assets/
 *.png
 *.jpg
 

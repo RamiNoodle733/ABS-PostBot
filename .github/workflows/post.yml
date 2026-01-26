@@ -60,8 +60,13 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      - name: Install system dependencies for Canvas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
+
       - name: Install dependencies
-        run: npm ci --ignore-scripts --omit=optional
+        run: npm ci --omit=optional
         env:
           PUPPETEER_SKIP_DOWNLOAD: true
 
@@ -119,10 +124,10 @@ jobs:
           path: logs/
           retention-days: 30
 
-      - name: Upload screenshots
+      - name: Upload generated images
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots-${{ github.run_id }}
-          path: screenshots/
+          name: generated-images-${{ github.run_id }}
+          path: generated/
           retention-days: 7

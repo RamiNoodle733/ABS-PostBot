@@ -110,6 +110,20 @@ export async function getTopByStat(stat, limit = 10) {
 }
 
 /**
+ * Get top animals by overall power score
+ * @param {number} limit - Number of animals to return
+ * @returns {Promise<Array>}
+ */
+export async function getTopAnimals(limit = 10) {
+  const animals = await getAllAnimals();
+  
+  return animals
+    .map(a => ({ ...a, powerScore: calculatePowerScore(a) }))
+    .sort((a, b) => b.powerScore - a.powerScore)
+    .slice(0, limit);
+}
+
+/**
  * Get a random "interesting" animal (high or unique stats)
  * @returns {Promise<Object>}
  */
@@ -204,6 +218,7 @@ export default {
   searchAnimals,
   getRandomMatchup,
   getTopByStat,
+  getTopAnimals,
   getInterestingAnimal,
   calculatePowerScore,
   getStatsPageUrl,

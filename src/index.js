@@ -1,23 +1,50 @@
 /**
  * ABS-PostBot Main Entry Point
  * Social media automation for Animal Battle Stats
+ * 
+ * Posts custom-generated stat card images with short captions
  */
 
 import 'dotenv/config';
 import { parseArgs } from 'util';
 
-// Content generators
-import { generateSpotlight, generateDiscordSpotlight } from './content/animalSpotlight.js';
-import { generateMatchup, generateWhoWouldWinPost, generateDiscordMatchup } from './content/matchups.js';
-import { generateRankings, generateDiscordRankings } from './content/rankings.js';
-import { generateFunFact, generateDiscordFunFact } from './content/funFacts.js';
+// API
+import api from './utils/api.js';
+
+// Image generator
+import imageGen from './utils/imageGenerator.js';
 
 // Platform modules
-import reddit from './platforms/reddit.js';
 import discord from './platforms/discord.js';
 
 // Utilities
-import { wasPostedRecently, getStats } from './utils/logger.js';
+import { getStats } from './utils/logger.js';
+
+// Caption templates - short, engaging, SEO-friendly
+const CAPTIONS = {
+  spotlight: [
+    '**{animal}** - Combat Statistics Analysis\n\nPower Score: **{power}/100** | Class: {class}\n\n🔗 Full profile: {url}',
+    '**{animal}** Statistical Breakdown\n\n⚔️ Attack: {attack} | 🛡️ Defense: {defense} | ⚡ Power: {power}\n\n{url}',
+    '📊 **{animal}** | Power Rating: **{power}/100**\n\nOne of {tier} in the Animal Battle Stats database.\n\n{url}',
+    '**{animal}** Combat Profile\n\nRanked as {tier} with {power}/100 power score.\n\n🔗 {url}'
+  ],
+  matchup: [
+    '**{animal1} vs {animal2}** - Who would win?\n\n⚔️ {animal1}: {power1} | {animal2}: {power2}\n\n🔗 Compare: {url}',
+    '**Battle Analysis: {animal1} vs {animal2}**\n\nStatistical breakdown shows {verdict}.\n\n{url}',
+    '**{animal1}** ({power1}) vs **{animal2}** ({power2})\n\nHead-to-head statistical comparison.\n\n🔗 {url}',
+    '⚔️ **{animal1} vs {animal2}** ⚔️\n\nPower Scores: {power1} vs {power2}\n\nWho wins? {url}'
+  ],
+  rankings: [
+    '🏆 **Power Rankings** - Top 10 Most Powerful Animals\n\n#1 {top1} ({score1}) leads the pack.\n\n🔗 Full rankings: {url}',
+    '📊 **Animal Battle Stats Power Rankings**\n\nTop 3: {top1}, {top2}, {top3}\n\n{url}',
+    '**Weekly Power Rankings Update**\n\n🥇 {top1} | 🥈 {top2} | 🥉 {top3}\n\nFull list: {url}'
+  ],
+  funfact: [
+    '📊 **{animal}** has **{stat}: {value}/100**\n\n{fact}\n\n🔗 {url}',
+    '**Statistical Insight: {animal}**\n\n{fact}\n\n{url}',
+    '🔬 **{animal}** ranks in the top {percentile}% for {stat}.\n\n{url}'
+  ]
+};
 
 /**
  * Parse command line arguments
@@ -28,7 +55,6 @@ function parseArguments() {
       options: {
         type: { type: 'string', short: 't' },
         platform: { type: 'string', short: 'p' },
-        subreddit: { type: 'string', short: 's' },
         'dry-run': { type: 'boolean', short: 'd' },
         help: { type: 'boolean', short: 'h' }
       }
@@ -48,277 +74,287 @@ ABS-PostBot - Animal Battle Stats Social Media Bot
 
 Usage:
   npm start [options]
-  npm run post:spotlight     Post daily animal spotlight
-  npm run post:matchup       Post VS matchup
-  npm run post:rankings      Post power rankings
-  npm run post:funfact       Post a fun fact
+  npm run post:spotlight     Post animal spotlight image
+  npm run post:matchup       Post VS matchup image
+  npm run post:rankings      Post power rankings image
+  npm run post:funfact       Post a fun fact image
   npm run dry-run            Test without posting
 
 Options:
   --type, -t <type>         Content type: spotlight, matchup, rankings, funfact
-  --platform, -p <platform> Platform: reddit, discord, all (default: all)
-  --subreddit, -s <sub>     Specific subreddit (Reddit only)
+  --platform, -p <platform> Platform: discord (default)
   --dry-run, -d             Don't actually post, just preview
   --help, -h                Show this help
 
 Examples:
-  npm start -- --type=spotlight --platform=discord
+  npm start -- --type=spotlight
   npm start -- --type=matchup --dry-run
-  npm start -- --type=spotlight --subreddit=animals
   `);
 }
 
 /**
- * Post spotlight content
+ * Pick random template
  */
-async function postSpotlight(platforms, options = {}) {
-  console.log('\\n=== Generating Animal Spotlight ===\\n');
-  
-  const content = await generateSpotlight();
-  console.log(`Animal: ${content.animal}`);
-  console.log(`Power Score: ${content.powerScore}/100`);
-  console.log(`Title: ${content.title}\\n`);
-  
-  const results = [];
-  
-  if (platforms.includes('reddit')) {
-    const subreddits = options.subreddit ? [options.subreddit] : ['animals', 'natureismetal'];
-    
-    for (const sub of subreddits) {
-      try {
-        const result = await reddit.postToReddit(sub, content.title, content.body, {
-          type: 'spotlight',
-          dryRun: options.dryRun
-        });
-        results.push({ platform: 'reddit', subreddit: sub, success: true, result });
-      } catch (error) {
-        results.push({ platform: 'reddit', subreddit: sub, success: false, error: error.message });
-      }
-    }
-  }
-  
-  if (platforms.includes('discord')) {
-    try {
-      const discordContent = await generateDiscordSpotlight();
-      discordContent.animal = content.animal; // Ensure we use same animal
-      const result = await discord.postSpotlight(discordContent, { dryRun: options.dryRun });
-      results.push({ platform: 'discord', success: true, result });
-    } catch (error) {
-      results.push({ platform: 'discord', success: false, error: error.message });
-    }
-  }
-  
-  return results;
+function pickTemplate(templates) {
+  return templates[Math.floor(Math.random() * templates.length)];
 }
 
 /**
- * Post matchup content
+ * Get tier label
  */
-async function postMatchup(platforms, options = {}) {
-  console.log('\\n=== Generating VS Matchup ===\\n');
-  
-  const content = await generateMatchup();
-  console.log(`Matchup: ${content.animals.join(' vs ')}`);
-  console.log(`Title: ${content.title}\\n`);
-  
-  const results = [];
-  
-  if (platforms.includes('reddit')) {
-    const subreddits = options.subreddit ? [options.subreddit] : ['whowouldwin'];
-    
-    for (const sub of subreddits) {
-      try {
-        const result = await reddit.postToReddit(sub, content.title, content.body, {
-          type: 'matchup',
-          dryRun: options.dryRun
-        });
-        results.push({ platform: 'reddit', subreddit: sub, success: true, result });
-      } catch (error) {
-        results.push({ platform: 'reddit', subreddit: sub, success: false, error: error.message });
-      }
-    }
-  }
-  
-  if (platforms.includes('discord')) {
-    try {
-      const discordContent = await generateDiscordMatchup();
-      const result = await discord.postMatchup(discordContent, { dryRun: options.dryRun });
-      results.push({ platform: 'discord', success: true, result });
-    } catch (error) {
-      results.push({ platform: 'discord', success: false, error: error.message });
-    }
-  }
-  
-  return results;
+function getTierLabel(power) {
+  if (power >= 85) return 'an S-Tier apex predator';
+  if (power >= 75) return 'an A-Tier predator';
+  if (power >= 60) return 'a B-Tier combatant';
+  if (power >= 45) return 'a C-Tier animal';
+  return 'a D-Tier creature';
 }
 
 /**
- * Post rankings content
+ * Post spotlight image
  */
-async function postRankings(platforms, options = {}) {
-  console.log('\\n=== Generating Power Rankings ===\\n');
+async function postSpotlight(options = {}) {
+  console.log('\n=== Generating Animal Spotlight ===\n');
   
-  const content = await generateRankings(10);
-  console.log(`Title: ${content.title}`);
-  console.log(`Top 3: ${content.topAnimals.slice(0, 3).map(a => a.name).join(', ')}\\n`);
+  // Get an interesting animal
+  const animal = await api.getInterestingAnimal();
+  const power = api.calculatePowerScore(animal);
+  const url = api.getStatsPageUrl(animal);
   
-  const results = [];
+  console.log(`Animal: ${animal.name}`);
+  console.log(`Power Score: ${power}/100`);
   
-  if (platforms.includes('reddit')) {
-    const subreddits = options.subreddit ? [options.subreddit] : ['animals', 'dataisbeautiful'];
-    
-    for (const sub of subreddits) {
-      try {
-        let title = content.title;
-        if (sub === 'dataisbeautiful') {
-          title = '[OC] ' + title; // Required prefix
-        }
-        
-        const result = await reddit.postToReddit(sub, title, content.body, {
-          type: 'rankings',
-          dryRun: options.dryRun
-        });
-        results.push({ platform: 'reddit', subreddit: sub, success: true, result });
-      } catch (error) {
-        results.push({ platform: 'reddit', subreddit: sub, success: false, error: error.message });
-      }
-    }
-  }
+  // Generate image
+  const { buffer, filename } = await imageGen.generateSpotlightImage(animal);
   
-  if (platforms.includes('discord')) {
-    try {
-      const discordContent = await generateDiscordRankings(10);
-      const result = await discord.postRankings(discordContent, { dryRun: options.dryRun });
-      results.push({ platform: 'discord', success: true, result });
-    } catch (error) {
-      results.push({ platform: 'discord', success: false, error: error.message });
-    }
-  }
+  // Create caption
+  const caption = pickTemplate(CAPTIONS.spotlight)
+    .replace(/{animal}/g, animal.name)
+    .replace(/{power}/g, Math.round(power))
+    .replace(/{class}/g, animal.class || 'Unknown')
+    .replace(/{attack}/g, Math.round(animal.attack))
+    .replace(/{defense}/g, Math.round(animal.defense))
+    .replace(/{tier}/g, getTierLabel(power))
+    .replace(/{url}/g, url);
   
-  return results;
+  console.log(`Caption: ${caption}\n`);
+  
+  // Post to Discord
+  const result = await discord.postImageToDiscord(buffer, caption, {
+    type: 'spotlight',
+    filename,
+    dryRun: options.dryRun
+  });
+  
+  return { animal: animal.name, power, result };
 }
 
 /**
- * Post fun fact content
+ * Post matchup image
  */
-async function postFunFact(platforms, options = {}) {
-  console.log('\\n=== Generating Fun Fact ===\\n');
+async function postMatchup(options = {}) {
+  console.log('\n=== Generating VS Matchup ===\n');
   
-  const content = await generateFunFact();
-  console.log(`Animal: ${content.animal}`);
-  console.log(`Fact Type: ${content.factType}`);
-  console.log(`Title: ${content.title}\\n`);
+  // Get two random animals
+  const { animal1, animal2 } = await api.getRandomMatchup();
+  const power1 = api.calculatePowerScore(animal1);
+  const power2 = api.calculatePowerScore(animal2);
+  const url = api.getCompareUrl(animal1, animal2);
   
-  const results = [];
+  console.log(`Matchup: ${animal1.name} vs ${animal2.name}`);
+  console.log(`Power Scores: ${power1} vs ${power2}`);
   
-  if (platforms.includes('reddit')) {
-    const subreddits = options.subreddit ? [options.subreddit] : ['animals'];
-    
-    for (const sub of subreddits) {
-      try {
-        const result = await reddit.postToReddit(sub, content.title, content.body, {
-          type: 'funfact',
-          dryRun: options.dryRun
-        });
-        results.push({ platform: 'reddit', subreddit: sub, success: true, result });
-      } catch (error) {
-        results.push({ platform: 'reddit', subreddit: sub, success: false, error: error.message });
-      }
-    }
-  }
+  // Generate image
+  const { buffer, filename } = await imageGen.generateMatchupImage(animal1, animal2);
   
-  if (platforms.includes('discord')) {
-    try {
-      const discordContent = await generateDiscordFunFact();
-      const result = await discord.postFunFact(discordContent, { dryRun: options.dryRun });
-      results.push({ platform: 'discord', success: true, result });
-    } catch (error) {
-      results.push({ platform: 'discord', success: false, error: error.message });
-    }
-  }
+  // Determine verdict
+  const diff = power1 - power2;
+  let verdict;
+  if (Math.abs(diff) <= 5) verdict = 'a statistical toss-up';
+  else if (diff > 15) verdict = `${animal1.name} favored`;
+  else if (diff > 0) verdict = `slight edge to ${animal1.name}`;
+  else if (diff < -15) verdict = `${animal2.name} favored`;
+  else verdict = `slight edge to ${animal2.name}`;
   
-  return results;
+  // Create caption
+  const caption = pickTemplate(CAPTIONS.matchup)
+    .replace(/{animal1}/g, animal1.name)
+    .replace(/{animal2}/g, animal2.name)
+    .replace(/{power1}/g, Math.round(power1))
+    .replace(/{power2}/g, Math.round(power2))
+    .replace(/{verdict}/g, verdict)
+    .replace(/{url}/g, url);
+  
+  console.log(`Caption: ${caption}\n`);
+  
+  // Post to Discord
+  const result = await discord.postImageToDiscord(buffer, caption, {
+    type: 'matchup',
+    filename,
+    dryRun: options.dryRun
+  });
+  
+  return { animals: [animal1.name, animal2.name], result };
 }
 
 /**
- * Main function
+ * Post rankings image
+ */
+async function postRankings(options = {}) {
+  console.log('\n=== Generating Power Rankings ===\n');
+  
+  // Get all animals and sort by power
+  const allAnimals = await api.getAllAnimals();
+  const ranked = allAnimals
+    .map(a => ({ ...a, powerScore: api.calculatePowerScore(a) }))
+    .sort((a, b) => b.powerScore - a.powerScore)
+    .slice(0, 10);
+  
+  console.log('Top 3:');
+  ranked.slice(0, 3).forEach((a, i) => {
+    console.log(`  ${i + 1}. ${a.name} (${a.powerScore})`);
+  });
+  
+  // Generate image
+  const { buffer, filename } = await imageGen.generateRankingsImage(ranked);
+  
+  // Create caption
+  const caption = pickTemplate(CAPTIONS.rankings)
+    .replace(/{top1}/g, ranked[0].name)
+    .replace(/{top2}/g, ranked[1].name)
+    .replace(/{top3}/g, ranked[2].name)
+    .replace(/{score1}/g, ranked[0].powerScore)
+    .replace(/{url}/g, 'https://animalbattlestats.com/rankings');
+  
+  console.log(`Caption: ${caption}\n`);
+  
+  // Post to Discord
+  const result = await discord.postImageToDiscord(buffer, caption, {
+    type: 'rankings',
+    filename,
+    dryRun: options.dryRun
+  });
+  
+  return { topAnimal: ranked[0].name, result };
+}
+
+/**
+ * Post fun fact image
+ */
+async function postFunFact(options = {}) {
+  console.log('\n=== Generating Fun Fact ===\n');
+  
+  // Get an interesting animal
+  const animal = await api.getInterestingAnimal();
+  const url = api.getStatsPageUrl(animal);
+  
+  // Find the highest stat
+  const stats = ['attack', 'defense', 'agility', 'stamina', 'intelligence', 'special'];
+  let highestStat = 'attack';
+  let highestValue = 0;
+  
+  for (const stat of stats) {
+    if (animal[stat] > highestValue) {
+      highestValue = animal[stat];
+      highestStat = stat;
+    }
+  }
+  
+  // Calculate percentile
+  const allAnimals = await api.getAllAnimals();
+  const percentile = Math.round(
+    (allAnimals.filter(a => (a[highestStat] || 0) < highestValue).length / allAnimals.length) * 100
+  );
+  
+  console.log(`Animal: ${animal.name}`);
+  console.log(`Highlight: ${highestStat} = ${Math.round(highestValue)} (top ${100 - percentile}%)`);
+  
+  // Create fact text
+  const factText = `With a ${highestStat} rating of ${Math.round(highestValue)}/100, the ${animal.name} ranks in the top ${100 - percentile}% of all species in the database for this attribute.`;
+  
+  // Generate image
+  const { buffer, filename } = await imageGen.generateFunFactImage(animal, factText, highestStat);
+  
+  // Create caption
+  const caption = pickTemplate(CAPTIONS.funfact)
+    .replace(/{animal}/g, animal.name)
+    .replace(/{stat}/g, highestStat)
+    .replace(/{value}/g, Math.round(highestValue))
+    .replace(/{percentile}/g, 100 - percentile)
+    .replace(/{fact}/g, factText)
+    .replace(/{url}/g, url);
+  
+  console.log(`Caption: ${caption}\n`);
+  
+  // Post to Discord
+  const result = await discord.postImageToDiscord(buffer, caption, {
+    type: 'funfact',
+    filename,
+    dryRun: options.dryRun
+  });
+  
+  return { animal: animal.name, stat: highestStat, result };
+}
+
+/**
+ * Main entry point
  */
 async function main() {
   const args = parseArguments();
   
   if (args.help) {
     showHelp();
-    return;
+    process.exit(0);
   }
   
   console.log('========================================');
   console.log('  ABS-PostBot - Animal Battle Stats');
   console.log('========================================');
   
-  const dryRun = args['dry-run'] || process.env.DRY_RUN === 'true';
-  if (dryRun) {
-    console.log('\\n*** DRY RUN MODE - No actual posts will be made ***\\n');
-  }
+  const isDryRun = args['dry-run'] || process.env.DRY_RUN === 'true';
+  const contentType = args.type || process.env.CONTENT_TYPE || 'spotlight';
   
-  // Determine platforms
-  let platforms = ['reddit', 'discord'];
-  if (args.platform && args.platform !== 'all') {
-    platforms = [args.platform];
+  if (isDryRun) {
+    console.log('\n*** DRY RUN MODE - No actual posts will be made ***\n');
   }
-  
-  // Determine content type
-  const contentType = args.type || 'spotlight';
   
   console.log(`Content Type: ${contentType}`);
-  console.log(`Platforms: ${platforms.join(', ')}`);
-  console.log(`Subreddit: ${args.subreddit || 'default'}`);
   
-  // Check rate limiting
-  const recentlyPosted = await wasPostedRecently(null, contentType, 4);
-  if (recentlyPosted && !dryRun) {
-    console.log(`\\nWarning: Similar content was posted in the last 4 hours.`);
-    console.log('Consider waiting to avoid looking like spam.');
-  }
-  
-  let results;
+  const options = { dryRun: isDryRun };
+  let result;
   
   try {
     switch (contentType) {
       case 'spotlight':
-        results = await postSpotlight(platforms, { dryRun, subreddit: args.subreddit });
+        result = await postSpotlight(options);
         break;
       case 'matchup':
-        results = await postMatchup(platforms, { dryRun, subreddit: args.subreddit });
+        result = await postMatchup(options);
         break;
       case 'rankings':
-        results = await postRankings(platforms, { dryRun, subreddit: args.subreddit });
+        result = await postRankings(options);
         break;
       case 'funfact':
-        results = await postFunFact(platforms, { dryRun, subreddit: args.subreddit });
+        result = await postFunFact(options);
         break;
       default:
         console.error(`Unknown content type: ${contentType}`);
         process.exit(1);
     }
     
-    // Summary
-    console.log('\\n=== Results Summary ===\\n');
-    for (const result of results) {
-      const status = result.success ? '✓' : '✗';
-      const platform = result.subreddit ? `reddit/r/${result.subreddit}` : result.platform;
-      console.log(`${status} ${platform}: ${result.success ? 'Success' : result.error}`);
-    }
-    
-    // Stats
-    const stats = await getStats();
-    console.log(`\\nTotal posts logged: ${stats.total}`);
-    console.log(`Last 24 hours: ${stats.last24Hours}`);
+    console.log('\n=== Result ===');
+    console.log(result.result?.success ? '✓ Posted successfully' : '✗ Failed');
     
   } catch (error) {
-    console.error('\\nFatal error:', error.message);
+    console.error('\n=== Error ===');
+    console.error(error.message);
     process.exit(1);
   }
+  
+  // Show stats
+  const stats = await getStats();
+  console.log(`\nTotal posts logged: ${stats.total}`);
+  console.log(`Last 24 hours: ${stats.last24h}`);
 }
 
-// Run
 main().catch(console.error);
