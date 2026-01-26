@@ -7,6 +7,20 @@
 
 import 'dotenv/config';
 import { parseArgs } from 'util';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Ensure required directories exist
+const dirs = ['../logs', '../generated', '../assets'];
+for (const dir of dirs) {
+  const fullPath = path.join(__dirname, dir);
+  if (!fs.existsSync(fullPath)) {
+    fs.mkdirSync(fullPath, { recursive: true });
+  }
+}
 
 // API
 import api from './utils/api.js';
@@ -313,6 +327,14 @@ async function main() {
   
   const isDryRun = args['dry-run'] || process.env.DRY_RUN === 'true';
   const contentType = args.type || process.env.CONTENT_TYPE || 'spotlight';
+  
+  // Check for Discord webhook
+  if (!process.env.DISCORD_WEBHOOK_URL && !isDryRun) {
+    console.error('\n⚠️  DISCORD_WEBHOOK_URL not configured!');
+    console.error('Set it in your .env file or as a GitHub Secret.');
+    console.error('See README.md for setup instructions.\n');
+    process.exit(1);
+  }
   
   if (isDryRun) {
     console.log('\n*** DRY RUN MODE - No actual posts will be made ***\n');

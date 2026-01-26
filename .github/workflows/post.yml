@@ -65,6 +65,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
 
+      - name: Create required directories
+        run: mkdir -p logs generated assets
+
       - name: Install dependencies
         run: npm ci --omit=optional
         env:
@@ -123,6 +126,7 @@ jobs:
           name: post-logs-${{ github.run_id }}
           path: logs/
           retention-days: 30
+          if-no-files-found: ignore
 
       - name: Upload generated images
         if: always()
@@ -131,3 +135,4 @@ jobs:
           name: generated-images-${{ github.run_id }}
           path: generated/
           retention-days: 7
+          if-no-files-found: ignore
