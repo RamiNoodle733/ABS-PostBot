@@ -367,16 +367,19 @@ async function main() {
     console.log('\n=== Result ===');
     console.log(result.result?.success ? '✓ Posted successfully' : '✗ Failed');
     
+    // Show stats
+    const stats = await getStats();
+    console.log(`\nTotal posts logged: ${stats.total}`);
+    console.log(`Last 24 hours: ${stats.last24Hours}`);
+    
   } catch (error) {
     console.error('\n=== Error ===');
     console.error(error.message);
     process.exit(1);
   }
-  
-  // Show stats
-  const stats = await getStats();
-  console.log(`\nTotal posts logged: ${stats.total}`);
-  console.log(`Last 24 hours: ${stats.last24h}`);
 }
 
-main().catch(console.error);
+main().catch(err => {
+  console.error('Fatal error:', err.message);
+  process.exit(1);
+});
