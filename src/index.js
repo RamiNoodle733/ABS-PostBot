@@ -30,11 +30,33 @@ import imageGen from './utils/imageGenerator.js';
 
 // Platform modules
 import discord from './platforms/discord.js';
+import twitter from './platforms/twitter.js';
 
 // Utilities
 import { getStats } from './utils/logger.js';
 
-// Caption templates - short, engaging, SEO-friendly
+// Short captions for Twitter (280 char limit)
+const TWITTER_CAPTIONS = {
+  spotlight: [
+    '{animal} Combat Stats\n\n⚔️ ATK: {attack} | 🛡️ DEF: {defense}\n⚡ Power: {power}/100\n\n{url}',
+    '{animal} | Power Rating: {power}/100\n\nFull stats: {url}',
+    '📊 {animal} Stats\n\nPower Score: {power}/100 | {tier}\n\n{url}'
+  ],
+  matchup: [
+    '{animal1} vs {animal2}\n\n⚔️ {power1} vs {power2}\n\nWho wins? {url}',
+    'Battle: {animal1} ({power1}) vs {animal2} ({power2})\n\n{url}'
+  ],
+  rankings: [
+    '🏆 Power Rankings\n\n1. {top1}\n2. {top2}\n3. {top3}\n\nFull list: {url}',
+    'Top 3 Most Powerful Animals:\n\n🥇 {top1}\n🥈 {top2}\n🥉 {top3}\n\n{url}'
+  ],
+  funfact: [
+    '{animal}: {stat} {value}/100\n\n{url}',
+    '📊 {animal} ranks top {percentile}% for {stat}\n\n{url}'
+  ]
+};
+
+// Caption templates - short, engaging, SEO-friendly (Discord)
 const CAPTIONS = {
   spotlight: [
     '**{animal}** - Combat Statistics Analysis\n\nPower Score: **{power}/100** | Class: {class}\n\n🔗 Full profile: {url}',
@@ -153,14 +175,32 @@ async function postSpotlight(options = {}) {
   
   console.log(`Caption: ${caption}\n`);
   
+  const results = {};
+  
   // Post to Discord
-  const result = await discord.postImageToDiscord(buffer, caption, {
+  console.log('--- Posting to Discord ---');
+  results.discord = await discord.postImageToDiscord(buffer, caption, {
     type: 'spotlight',
     filename,
     dryRun: options.dryRun
   });
   
-  return { animal: animal.name, power, result };
+  // Post to Twitter (shorter caption)
+  console.log('--- Posting to Twitter ---');
+  const twitterCaption = pickTemplate(TWITTER_CAPTIONS.spotlight)
+    .replace(/{animal}/g, animal.name)
+    .replace(/{power}/g, Math.round(power))
+    .replace(/{attack}/g, Math.round(animal.attack))
+    .replace(/{defense}/g, Math.round(animal.defense))
+    .replace(/{tier}/g, power >= 70 ? 'S-Tier' : power >= 50 ? 'A-Tier' : 'B-Tier')
+    .replace(/{url}/g, url);
+  
+  results.twitter = await twitter.postImageToTwitter(buffer, twitterCaption, {
+    type: 'spotlight',
+    dryRun: options.dryRun
+  });
+  
+  return { animal: animal.name, power, results };
 }
 
 /**
@@ -201,14 +241,31 @@ async function postMatchup(options = {}) {
   
   console.log(`Caption: ${caption}\n`);
   
+  const results = {};
+  
   // Post to Discord
-  const result = await discord.postImageToDiscord(buffer, caption, {
+  console.log('--- Posting to Discord ---');
+  results.discord = await discord.postImageToDiscord(buffer, caption, {
     type: 'matchup',
     filename,
     dryRun: options.dryRun
   });
   
-  return { animals: [animal1.name, animal2.name], result };
+  // Post to Twitter
+  console.log('--- Posting to Twitter ---');
+  const twitterCaption = pickTemplate(TWITTER_CAPTIONS.matchup)
+    .replace(/{animal1}/g, animal1.name)
+    .replace(/{animal2}/g, animal2.name)
+    .replace(/{power1}/g, Math.round(power1))
+    .replace(/{power2}/g, Math.round(power2))
+    .replace(/{url}/g, url);
+  
+  results.twitter = await twitter.postImageToTwitter(buffer, twitterCaption, {
+    type: 'matchup',
+    dryRun: options.dryRun
+  });
+  
+  return { animals: [animal1.name, animal2.name], results };
 }
 
 /**
@@ -242,14 +299,30 @@ async function postRankings(options = {}) {
   
   console.log(`Caption: ${caption}\n`);
   
+  const results = {};
+  
   // Post to Discord
-  const result = await discord.postImageToDiscord(buffer, caption, {
+  console.log('--- Posting to Discord ---');
+  results.discord = await discord.postImageToDiscord(buffer, caption, {
     type: 'rankings',
     filename,
     dryRun: options.dryRun
   });
   
-  return { topAnimal: ranked[0].name, result };
+  // Post to Twitter
+  console.log('--- Posting to Twitter ---');
+  const twitterCaption = pickTemplate(TWITTER_CAPTIONS.rankings)
+    .replace(/{top1}/g, ranked[0].name)
+    .replace(/{top2}/g, ranked[1].name)
+    .replace(/{top3}/g, ranked[2].name)
+    .replace(/{url}/g, 'https://animalbattlestats.com/rankings');
+  
+  results.twitter = await twitter.postImageToTwitter(buffer, twitterCaption, {
+    type: 'rankings',
+    dryRun: options.dryRun
+  });
+  
+  return { topAnimal: ranked[0].name, results };
 }
 
 /**
@@ -300,14 +373,31 @@ async function postFunFact(options = {}) {
   
   console.log(`Caption: ${caption}\n`);
   
+  const results = {};
+  
   // Post to Discord
-  const result = await discord.postImageToDiscord(buffer, caption, {
+  console.log('--- Posting to Discord ---');
+  results.discord = await discord.postImageToDiscord(buffer, caption, {
     type: 'funfact',
     filename,
     dryRun: options.dryRun
   });
   
-  return { animal: animal.name, stat: highestStat, result };
+  // Post to Twitter
+  console.log('--- Posting to Twitter ---');
+  const twitterCaption = pickTemplate(TWITTER_CAPTIONS.funfact)
+    .replace(/{animal}/g, animal.name)
+    .replace(/{stat}/g, highestStat.toUpperCase())
+    .replace(/{value}/g, Math.round(highestValue))
+    .replace(/{percentile}/g, 100 - percentile)
+    .replace(/{url}/g, url);
+  
+  results.twitter = await twitter.postImageToTwitter(buffer, twitterCaption, {
+    type: 'funfact',
+    dryRun: options.dryRun
+  });
+  
+  return { animal: animal.name, stat: highestStat, results };
 }
 
 /**
@@ -364,8 +454,18 @@ async function main() {
         process.exit(1);
     }
     
-    console.log('\n=== Result ===');
-    console.log(result.result?.success ? '✓ Posted successfully' : '✗ Failed');
+    console.log('\n=== Results ===');
+    if (result.results) {
+      if (result.results.discord?.success) console.log('✓ Discord: Posted successfully');
+      else if (result.results.discord?.skipped) console.log('⊘ Discord: Skipped (not configured)');
+      else console.log('✗ Discord: Failed');
+      
+      if (result.results.twitter?.success) console.log('✓ Twitter: Posted successfully');
+      else if (result.results.twitter?.skipped) console.log('⊘ Twitter: Skipped (not configured)');
+      else console.log('✗ Twitter: Failed or not configured');
+    } else {
+      console.log(result.result?.success ? '✓ Posted successfully' : '✗ Failed');
+    }
     
     // Show stats
     const stats = await getStats();
