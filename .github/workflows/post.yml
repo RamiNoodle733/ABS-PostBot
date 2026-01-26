@@ -1,0 +1,136 @@
+# GitHub Actions Workflow for ABS-PostBot
+# Automated social media posting on a schedule
+
+name: Post Content
+
+on:
+  # Manual trigger
+  workflow_dispatch:
+    inputs:
+      content_type:
+        description: 'Content type to post'
+        required: true
+        default: 'spotlight'
+        type: choice
+        options:
+          - spotlight
+          - matchup
+          - rankings
+          - funfact
+      platform:
+        description: 'Platform to post to'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - reddit
+          - discord
+      dry_run:
+        description: 'Dry run (no actual posts)'
+        required: false
+        default: false
+        type: boolean
+
+  # Scheduled posts (all times in UTC)
+  schedule:
+    # Daily spotlight - 2:00 PM UTC (9:00 AM EST)
+    - cron: '0 14 * * *'
+    
+    # VS Matchup - Monday, Wednesday, Friday at 6:00 PM UTC (1:00 PM EST)
+    - cron: '0 18 * * 1,3,5'
+    
+    # Weekly rankings - Sunday at 3:00 PM UTC (10:00 AM EST)
+    - cron: '0 15 * * 0'
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Install Puppeteer dependencies for screenshots
+      - name: Install Puppeteer dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libnss3 \
+            libatk1.0-0 \
+            libatk-bridge2.0-0 \
+            libcups2 \
+            libdrm2 \
+            libxkbcommon0 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxrandr2 \
+            libgbm1 \
+            libasound2
+
+      # Determine content type based on schedule or manual input
+      - name: Determine content type
+        id: content
+        run: |
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            echo "type=${{ github.event.inputs.content_type }}" >> $GITHUB_OUTPUT
+            echo "platform=${{ github.event.inputs.platform }}" >> $GITHUB_OUTPUT
+            echo "dry_run=${{ github.event.inputs.dry_run }}" >> $GITHUB_OUTPUT
+          else
+            # Scheduled run - determine based on cron
+            HOUR=$(date -u +%H)
+            DAY=$(date -u +%u)  # 1=Monday, 7=Sunday
+            
+            if [ "$DAY" == "7" ] && [ "$HOUR" == "15" ]; then
+              echo "type=rankings" >> $GITHUB_OUTPUT
+            elif [ "$HOUR" == "18" ]; then
+              echo "type=matchup" >> $GITHUB_OUTPUT
+            else
+              echo "type=spotlight" >> $GITHUB_OUTPUT
+            fi
+            
+            echo "platform=all" >> $GITHUB_OUTPUT
+            echo "dry_run=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Post content
+        env:
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
+          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
+          REDDIT_USERNAME: ${{ secrets.REDDIT_USERNAME }}
+          REDDIT_PASSWORD: ${{ secrets.REDDIT_PASSWORD }}
+          REDDIT_USER_AGENT: ${{ secrets.REDDIT_USER_AGENT }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DRY_RUN: ${{ steps.content.outputs.dry_run }}
+        run: |
+          node src/index.js \
+            --type=${{ steps.content.outputs.type }} \
+            --platform=${{ steps.content.outputs.platform }}
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: post-logs-${{ github.run_id }}
+          path: logs/
+          retention-days: 30
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ github.run_id }}
+          path: screenshots/
+          retention-days: 7

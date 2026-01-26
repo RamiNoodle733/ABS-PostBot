@@ -1,0 +1,39 @@
+{
+  "name": "abs-postbot",
+  "version": "1.0.0",
+  "description": "Social media automation bot for Animal Battle Stats",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "test:api": "node src/test/testApi.js",
+    "test:reddit": "node src/test/testReddit.js",
+    "test:discord": "node src/test/testDiscord.js",
+    "test:screenshot": "node src/test/testScreenshot.js",
+    "test:content": "node src/test/testContent.js",
+    "post:spotlight": "node src/index.js --type=spotlight",
+    "post:matchup": "node src/index.js --type=matchup",
+    "post:rankings": "node src/index.js --type=rankings",
+    "post:funfact": "node src/index.js --type=funfact",
+    "dry-run": "node src/index.js --dry-run"
+  },
+  "keywords": [
+    "social-media",
+    "automation",
+    "reddit",
+    "discord",
+    "animals"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^16.3.1",
+    "node-fetch": "^3.3.2",
+    "puppeteer": "^21.6.1",
+    "snoowrap": "^1.23.0"
+  },
+  "devDependencies": {},
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
