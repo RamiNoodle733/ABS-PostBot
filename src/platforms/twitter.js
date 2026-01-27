@@ -20,8 +20,8 @@
  *    - TWITTER_ACCESS_SECRET=<your access token secret>
  * 
  * Rate Limits:
- * - Free tier: 1,500 tweets/month (~50/day)
- * - Basic tier ($100/mo): 3,000 tweets/month (~100/day)
+ * - Free tier: 1,500 tweets/month (~50/day) - TEXT ONLY, no media
+ * - Basic tier ($100/mo): 3,000 tweets/month with media upload
  */
 
 import crypto from 'crypto';
@@ -52,9 +52,9 @@ function generateOAuthSignature(method, url, params, consumerSecret, tokenSecret
 }
 
 /**
- * Generate OAuth 1.0a header
+ * Generate OAuth 1.0a header for v2 API (Bearer-style OAuth 1.0a)
  */
-function generateOAuthHeader(method, url, extraParams = {}) {
+function generateOAuth1Header(method, url, bodyParams = {}) {
   const apiKey = process.env.TWITTER_API_KEY;
   const apiSecret = process.env.TWITTER_API_SECRET;
   const accessToken = process.env.TWITTER_ACCESS_TOKEN;
@@ -64,20 +64,25 @@ function generateOAuthHeader(method, url, extraParams = {}) {
     throw new Error('Twitter API credentials not configured');
   }
   
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const nonce = crypto.randomBytes(16).toString('hex');
+  
   const oauthParams = {
     oauth_consumer_key: apiKey,
-    oauth_nonce: crypto.randomBytes(16).toString('hex'),
+    oauth_nonce: nonce,
     oauth_signature_method: 'HMAC-SHA1',
-    oauth_timestamp: Math.floor(Date.now() / 1000).toString(),
+    oauth_timestamp: timestamp,
     oauth_token: accessToken,
-    oauth_version: '1.0',
-    ...extraParams
+    oauth_version: '1.0'
   };
+  
+  // Combine oauth params with body params for signature (but not for JSON bodies)
+  const allParams = { ...oauthParams, ...bodyParams };
   
   const signature = generateOAuthSignature(
     method, 
     url, 
-    oauthParams, 
+    allParams, 
     apiSecret, 
     accessSecret
   );
@@ -85,7 +90,6 @@ function generateOAuthHeader(method, url, extraParams = {}) {
   oauthParams.oauth_signature = signature;
   
   const headerParts = Object.keys(oauthParams)
-    .filter(key => key.startsWith('oauth_'))
     .sort()
     .map(key => `${encodeURIComponent(key)}="${encodeURIComponent(oauthParams[key])}"`)
     .join(', ');
@@ -94,7 +98,7 @@ function generateOAuthHeader(method, url, extraParams = {}) {
 }
 
 /**
- * Upload media to Twitter
+ * Upload media to Twitter (requires Basic tier or higher)
  * @param {Buffer} imageBuffer - Image data
  * @returns {Promise<string>} Media ID
  */
@@ -102,13 +106,16 @@ async function uploadMedia(imageBuffer) {
   const url = `${TWITTER_UPLOAD_BASE}/1.1/media/upload.json`;
   const base64Image = imageBuffer.toString('base64');
   
+  // For media upload, params go in body but NOT in signature
+  const oauthHeader = generateOAuth1Header('POST', url, {});
+  
   const params = new URLSearchParams();
   params.append('media_data', base64Image);
   
   const response = await fetch(url, {
     method: 'POST',
     headers: {
-      'Authorization': generateOAuthHeader('POST', url),
+      'Authorization': oauthHeader,
       'Content-Type': 'application/x-www-form-urlencoded'
     },
     body: params
@@ -137,10 +144,13 @@ async function postTweet(text, mediaId = null) {
     body.media = { media_ids: [mediaId] };
   }
   
+  // For v2 API with JSON body, only oauth params go in signature
+  const oauthHeader = generateOAuth1Header('POST', url, {});
+  
   const response = await fetch(url, {
     method: 'POST',
     headers: {
-      'Authorization': generateOAuthHeader('POST', url),
+      'Authorization': oauthHeader,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify(body)
@@ -156,6 +166,7 @@ async function postTweet(text, mediaId = null) {
 
 /**
  * Post an image with text to X/Twitter
+ * Falls back to text-only if media upload fails (free tier limitation)
  * @param {Buffer|string} image - Image buffer or file path
  * @param {string} text - Tweet text (max 280 chars)
  * @param {Object} options - Additional options
@@ -199,12 +210,19 @@ export async function postImageToTwitter(image, text, options = {}) {
       ? fs.readFileSync(image) 
       : image;
     
-    // Upload media first
-    console.log('[Twitter] Uploading media...');
-    const mediaId = await uploadMedia(imageBuffer);
-    console.log('[Twitter] Media uploaded:', mediaId);
+    let mediaId = null;
     
-    // Post tweet with media
+    // Try to upload media (may fail on free tier)
+    try {
+      console.log('[Twitter] Uploading media...');
+      mediaId = await uploadMedia(imageBuffer);
+      console.log('[Twitter] Media uploaded:', mediaId);
+    } catch (mediaError) {
+      console.warn('[Twitter] Media upload failed (free tier may not support media):', mediaError.message);
+      console.log('[Twitter] Falling back to text-only tweet...');
+    }
+    
+    // Post tweet (with or without media)
     console.log('[Twitter] Posting tweet...');
     const result = await postTweet(tweetText, mediaId);
     console.log('[Twitter] Tweet posted:', result.data?.id);
@@ -213,15 +231,16 @@ export async function postImageToTwitter(image, text, options = {}) {
       platform: 'twitter',
       type: options.type || 'image',
       content: tweetText.substring(0, 100),
-      hasImage: true,
+      hasImage: !!mediaId,
       tweetId: result.data?.id
     });
     
-    return { success: true, tweetId: result.data?.id };
+    return { success: true, tweetId: result.data?.id, hasMedia: !!mediaId };
     
   } catch (error) {
     console.error('[Twitter] Error:', error.message);
-    throw error;
+    // Return failure but don't throw - let other platforms continue
+    return { success: false, error: error.message };
   }
 }
 
@@ -257,16 +276,21 @@ export async function postToTwitter(text, options = {}) {
     return { success: true, dryRun: true };
   }
   
-  const result = await postTweet(tweetText);
-  
-  await logPost({
-    platform: 'twitter',
-    type: 'text',
-    content: tweetText.substring(0, 100),
-    tweetId: result.data?.id
-  });
-  
-  return { success: true, tweetId: result.data?.id };
+  try {
+    const result = await postTweet(tweetText);
+    
+    await logPost({
+      platform: 'twitter',
+      type: 'text',
+      content: tweetText.substring(0, 100),
+      tweetId: result.data?.id
+    });
+    
+    return { success: true, tweetId: result.data?.id };
+  } catch (error) {
+    console.error('[Twitter] Error:', error.message);
+    return { success: false, error: error.message };
+  }
 }
 
 /**
@@ -279,9 +303,11 @@ export async function testConnection() {
   
   try {
     const url = `${TWITTER_API_BASE}/2/users/me`;
+    const oauthHeader = generateOAuth1Header('GET', url, {});
+    
     const response = await fetch(url, {
       headers: {
-        'Authorization': generateOAuthHeader('GET', url)
+        'Authorization': oauthHeader
       }
     });
     
