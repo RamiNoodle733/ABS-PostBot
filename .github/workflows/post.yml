@@ -23,29 +23,23 @@ on:
         default: false
         type: boolean
 
-  # Scheduled posts (all times in UTC)
-  # Aggressive schedule: 6 posts/day to Discord+Twitter
-  schedule:
-    # Morning spotlight - 9:00 AM UTC (4:00 AM EST / 5:00 AM EDT)
-    - cron: '0 9 * * *'
-    
-    # Late morning matchup - 12:00 PM UTC (7:00 AM EST / 8:00 AM EDT)
-    - cron: '0 12 * * *'
-    
-    # Afternoon spotlight - 3:00 PM UTC (10:00 AM EST / 11:00 AM EDT)
-    - cron: '0 15 * * *'
-    
-    # Evening matchup - 6:00 PM UTC (1:00 PM EST / 2:00 PM EDT)
-    - cron: '0 18 * * *'
-    
-    # Night spotlight - 9:00 PM UTC (4:00 PM EST / 5:00 PM EDT)
-    - cron: '0 21 * * *'
-    
-    # Late night fun fact - 12:00 AM UTC (7:00 PM EST / 8:00 PM EDT)
-    - cron: '0 0 * * *'
-    
-    # Weekly rankings - Sunday at 3:00 PM UTC
-    - cron: '0 15 * * 0'
+  # Scheduled posts - DISABLED until APIs are finalized
+  # Uncomment to enable automatic posting
+  # schedule:
+  #   # Morning spotlight - 9:00 AM UTC
+  #   - cron: '0 9 * * *'
+  #   # Late morning matchup - 12:00 PM UTC
+  #   - cron: '0 12 * * *'
+  #   # Afternoon spotlight - 3:00 PM UTC
+  #   - cron: '0 15 * * *'
+  #   # Evening matchup - 6:00 PM UTC
+  #   - cron: '0 18 * * *'
+  #   # Night spotlight - 9:00 PM UTC
+  #   - cron: '0 21 * * *'
+  #   # Late night fun fact - 12:00 AM UTC
+  #   - cron: '0 0 * * *'
+  #   # Weekly rankings - Sunday at 3:00 PM UTC
+  #   - cron: '0 15 * * 0'
 
 env:
   NODE_VERSION: '20'
