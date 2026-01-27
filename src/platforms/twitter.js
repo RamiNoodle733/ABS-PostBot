@@ -98,36 +98,131 @@ function generateOAuth1Header(method, url, bodyParams = {}) {
 }
 
 /**
- * Upload media to Twitter (requires Basic tier or higher)
+ * Upload media to Twitter using chunked upload (for larger files)
+ * This is more reliable than simple upload for PNG images
  * @param {Buffer} imageBuffer - Image data
  * @returns {Promise<string>} Media ID
  */
 async function uploadMedia(imageBuffer) {
-  const url = `${TWITTER_UPLOAD_BASE}/1.1/media/upload.json`;
-  const base64Image = imageBuffer.toString('base64');
+  const totalBytes = imageBuffer.length;
+  const mediaType = 'image/png';
   
-  // For media upload, params go in body but NOT in signature
-  const oauthHeader = generateOAuth1Header('POST', url, {});
+  console.log(`[Twitter] Uploading ${(totalBytes / 1024).toFixed(1)} KB as ${mediaType}`);
   
-  const params = new URLSearchParams();
-  params.append('media_data', base64Image);
+  // INIT - Start the upload
+  const initUrl = `${TWITTER_UPLOAD_BASE}/1.1/media/upload.json`;
+  const initParams = {
+    command: 'INIT',
+    total_bytes: totalBytes.toString(),
+    media_type: mediaType
+  };
   
-  const response = await fetch(url, {
+  const initHeader = generateOAuth1Header('POST', initUrl, initParams);
+  const initBody = new URLSearchParams(initParams);
+  
+  const initResponse = await fetch(initUrl, {
     method: 'POST',
     headers: {
-      'Authorization': oauthHeader,
+      'Authorization': initHeader,
       'Content-Type': 'application/x-www-form-urlencoded'
     },
-    body: params
+    body: initBody
   });
   
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Twitter media upload failed: ${response.status} - ${error}`);
+  if (!initResponse.ok) {
+    const error = await initResponse.text();
+    throw new Error(`Twitter media INIT failed: ${initResponse.status} - ${error}`);
   }
   
-  const data = await response.json();
-  return data.media_id_string;
+  const initData = await initResponse.json();
+  const mediaId = initData.media_id_string;
+  console.log(`[Twitter] INIT complete, media_id: ${mediaId}`);
+  
+  // APPEND - Upload the actual data using multipart/form-data
+  // For multipart, OAuth signature should NOT include body params
+  const base64Data = imageBuffer.toString('base64');
+  const chunkSize = 5 * 1024 * 1024; // 5MB chunks (base64)
+  const chunks = Math.ceil(base64Data.length / chunkSize);
+  
+  for (let i = 0; i < chunks; i++) {
+    const chunk = base64Data.slice(i * chunkSize, (i + 1) * chunkSize);
+    
+    // For APPEND with multipart, don't include body in signature
+    const appendHeader = generateOAuth1Header('POST', initUrl, {});
+    
+    // Create multipart form-data boundary
+    const boundary = `----WebKitFormBoundary${crypto.randomBytes(16).toString('hex')}`;
+    
+    // Build multipart body manually
+    const bodyParts = [];
+    bodyParts.push(`--${boundary}`);
+    bodyParts.push('Content-Disposition: form-data; name="command"');
+    bodyParts.push('');
+    bodyParts.push('APPEND');
+    
+    bodyParts.push(`--${boundary}`);
+    bodyParts.push('Content-Disposition: form-data; name="media_id"');
+    bodyParts.push('');
+    bodyParts.push(mediaId);
+    
+    bodyParts.push(`--${boundary}`);
+    bodyParts.push('Content-Disposition: form-data; name="segment_index"');
+    bodyParts.push('');
+    bodyParts.push(i.toString());
+    
+    bodyParts.push(`--${boundary}`);
+    bodyParts.push('Content-Disposition: form-data; name="media_data"');
+    bodyParts.push('');
+    bodyParts.push(chunk);
+    
+    bodyParts.push(`--${boundary}--`);
+    
+    const bodyString = bodyParts.join('\r\n');
+    
+    const appendResponse = await fetch(initUrl, {
+      method: 'POST',
+      headers: {
+        'Authorization': appendHeader,
+        'Content-Type': `multipart/form-data; boundary=${boundary}`
+      },
+      body: bodyString
+    });
+    
+    if (!appendResponse.ok) {
+      const error = await appendResponse.text();
+      throw new Error(`Twitter media APPEND failed: ${appendResponse.status} - ${error}`);
+    }
+    
+    console.log(`[Twitter] APPEND chunk ${i + 1}/${chunks} complete`);
+  }
+  
+  // FINALIZE - Complete the upload
+  const finalizeParams = {
+    command: 'FINALIZE',
+    media_id: mediaId
+  };
+  
+  const finalizeHeader = generateOAuth1Header('POST', initUrl, finalizeParams);
+  const finalizeBody = new URLSearchParams(finalizeParams);
+  
+  const finalizeResponse = await fetch(initUrl, {
+    method: 'POST',
+    headers: {
+      'Authorization': finalizeHeader,
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body: finalizeBody
+  });
+  
+  if (!finalizeResponse.ok) {
+    const error = await finalizeResponse.text();
+    throw new Error(`Twitter media FINALIZE failed: ${finalizeResponse.status} - ${error}`);
+  }
+  
+  const finalizeData = await finalizeResponse.json();
+  console.log(`[Twitter] FINALIZE complete`);
+  
+  return finalizeData.media_id_string;
 }
 
 /**
