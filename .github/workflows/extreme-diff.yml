@@ -1,0 +1,114 @@
+name: Extreme Diff daily post
+
+# Every evening: yesterday's seven closest wins from animalbattlestats.com/extreme-diff, on Discord
+# and X. The picture, the words and the sending live in the site's repo
+# (scripts/social/extreme-diff-post.mjs), so the answers always match the game.
+#
+# extreme-diff.json records every post, so no day goes out twice. Saving it each day also keeps
+# GitHub from pausing the schedule, which it does after 60 quiet days.
+#
+# To stop it: Actions > Extreme Diff daily post > "..." > Disable workflow.
+
+on:
+  schedule:
+    # The game changes at midnight UTC: 6 PM Central, 7 PM in summer. This runs 23 minutes later.
+    - cron: '23 0 * * *'
+  workflow_dispatch:
+    inputs:
+      task:
+        description: What to do
+        type: choice
+        default: picture only
+        options: [picture only, check the keys, post now]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: extreme-diff
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the post maker from the site's repo
+        uses: actions/checkout@v4
+        with:
+          repository: RamiNoodle733/animal-battle-stats
+          path: site
+          persist-credentials: false
+          sparse-checkout: |
+            astro/src
+            data
+            images/games/extreme-diff
+            js
+            lib
+            scripts/social
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+        working-directory: site
+
+      - name: Make yesterday's post
+        env:
+          TASK: ${{ github.event_name == 'schedule' && 'post now' || inputs.task }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TWITTER_API_KEY: ${{ secrets.TWITTER_API_KEY }}
+          TWITTER_API_SECRET: ${{ secrets.TWITTER_API_SECRET }}
+          TWITTER_ACCESS_TOKEN: ${{ secrets.TWITTER_ACCESS_TOKEN }}
+          TWITTER_ACCESS_SECRET: ${{ secrets.TWITTER_ACCESS_SECRET }}
+        run: |
+          case "$TASK" in
+            'post now') extra=(--post discord,x) ;;
+            'check the keys') extra=(--check discord,x) ;;
+            *) extra=() ;;
+          esac
+          node site/scripts/social/extreme-diff-post.mjs --out made --log extreme-diff.json "${extra[@]}"
+
+      # The name of a Discord key says nothing about where it posts, so this asks.
+      - name: Check that Discord is the server the site links to
+        if: inputs.task == 'check the keys'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          node --input-type=module -e '
+            const get = async (url) => (await fetch(url)).json();
+            const invite = await get("https://discord.com/api/v10/invites/7q7bYGHZ6E");
+            const hook = await get(process.env.DISCORD_WEBHOOK_URL);
+            if (!invite.guild || hook.guild_id !== invite.guild.id) {
+              console.log("::error::The Discord key posts to a different server than the one on the site.");
+              process.exitCode = 1;
+            } else {
+              const same = hook.channel_id === invite.channel.id;
+              console.log(`Discord posts go to ${invite.guild.name}, ${same ? "in" : "but not in"} #${invite.channel.name}, where the invite opens.`);
+            }
+          '
+
+      - name: Save the record
+        if: always()
+        run: |
+          [ -f extreme-diff.json ] || exit 0
+          git add extreme-diff.json
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -q -m 'Record the Extreme Diff daily post'
+          git push -q
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extreme-diff-${{ github.run_id }}
+          path: made
+          retention-days: 14
+          if-no-files-found: ignore
