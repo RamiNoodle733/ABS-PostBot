@@ -1,7 +1,7 @@
 name: Extreme Diff daily post
 
-# Every evening: yesterday's seven closest wins from animalbattlestats.com/extreme-diff, on Discord
-# and X. The picture, the words and the sending live in the site's repo
+# Every evening: yesterday's seven closest wins from animalbattlestats.com/extreme-diff, on Discord.
+# X is ready but off. The picture, the words and the sending live in the site's repo
 # (scripts/social/extreme-diff-post.mjs), so the answers always match the game.
 #
 # extreme-diff.json records every post, so no day goes out twice. Saving it each day also keeps
@@ -69,7 +69,9 @@ jobs:
           TWITTER_ACCESS_SECRET: ${{ secrets.TWITTER_ACCESS_SECRET }}
         run: |
           case "$TASK" in
-            'post now') extra=(--post discord,x) ;;
+            # Discord is free. For X as well: discord,x (about 3.5 cents a post: X bills the post, the
+            # picture and its description separately).
+            'post now') extra=(--post discord) ;;
             'check the keys') extra=(--check discord,x) ;;
             *) extra=() ;;
           esac
