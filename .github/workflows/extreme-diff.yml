@@ -1,8 +1,11 @@
 name: Extreme Diff daily post
 
 # Every evening: yesterday's seven closest wins from animalbattlestats.com/extreme-diff, on Discord.
-# X is ready but off. The picture, the words and the sending live in the site's repo
-# (scripts/social/extreme-diff-post.mjs), so the answers always match the game.
+# The picture, the words and the sending live in the site's repo (scripts/social/extreme-diff-post.mjs),
+# so the answers always match the game.
+#
+# X gets the same posts from its own scheduler, set up by hand two weeks at a time, because that is free
+# and X charges for posts sent from here. Adding X to this file would put every day up twice.
 #
 # extreme-diff.json records every post, so no day goes out twice. Saving it each day also keeps
 # GitHub from pausing the schedule, which it does after 60 quiet days.
@@ -59,20 +62,19 @@ jobs:
       - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
         working-directory: site
 
+      # One first line says everyone in the picture won, but the losers are in it too. The site's repo
+      # gets this fix with its next release, and then this step can go.
+      - name: Correct one first line
+        run: sed -i 's/Everyone in this picture won\./Everyone on the left won./' site/scripts/social/extreme-diff-post.mjs
+
       - name: Make yesterday's post
         env:
           TASK: ${{ github.event_name == 'schedule' && 'post now' || inputs.task }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          TWITTER_API_KEY: ${{ secrets.TWITTER_API_KEY }}
-          TWITTER_API_SECRET: ${{ secrets.TWITTER_API_SECRET }}
-          TWITTER_ACCESS_TOKEN: ${{ secrets.TWITTER_ACCESS_TOKEN }}
-          TWITTER_ACCESS_SECRET: ${{ secrets.TWITTER_ACCESS_SECRET }}
         run: |
           case "$TASK" in
-            # Discord is free. For X as well: discord,x (about 3.5 cents a post: X bills the post, the
-            # picture and its description separately).
             'post now') extra=(--post discord) ;;
-            'check the keys') extra=(--check discord,x) ;;
+            'check the keys') extra=(--check discord) ;;
             *) extra=() ;;
           esac
           node site/scripts/social/extreme-diff-post.mjs --out made --log extreme-diff.json "${extra[@]}"

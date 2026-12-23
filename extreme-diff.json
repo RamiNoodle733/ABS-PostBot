@@ -3,14 +3,7 @@
     "1": {
       "discord": {
         "skipped": "The game went live on Day 2, so nobody could play Day 1."
-      },
-      "x": {
-        "skipped": "The game went live on Day 2, so nobody could play Day 1."
       }
     }
-  },
-  "x": {
-    "account": "AnimalBattStats",
-    "checked": "2026-12-23"
   }
 }
