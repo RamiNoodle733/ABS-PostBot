@@ -4,6 +4,12 @@
       "discord": {
         "skipped": "The game went live on Day 2, so nobody could play Day 1."
       }
+    },
+    "2": {
+      "discord": {
+        "started": "2026-12-24T00:41:57.494Z",
+        "id": "1585457472598970498"
+      }
     }
   }
 }
