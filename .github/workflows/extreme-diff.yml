@@ -62,11 +62,6 @@ jobs:
       - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
         working-directory: site
 
-      # One first line says everyone in the picture won, but the losers are in it too. The site's repo
-      # gets this fix with its next release, and then this step can go.
-      - name: Correct one first line
-        run: sed -i 's/Everyone in this picture won\./Everyone on the left won./' site/scripts/social/extreme-diff-post.mjs
-
       - name: Make yesterday's post
         env:
           TASK: ${{ github.event_name == 'schedule' && 'post now' || inputs.task }}
