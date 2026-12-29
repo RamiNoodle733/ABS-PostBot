@@ -1,6 +1,6 @@
 name: Extreme Diff daily post
 
-# Every evening: yesterday's seven closest wins from animalbattlestats.com/extreme-diff, on Discord.
+# Every morning: yesterday's seven closest wins from animalbattlestats.com/extreme-diff, on Discord.
 # The picture, the words and the sending live in the site's repo (scripts/social/extreme-diff-post.mjs),
 # so the answers always match the game.
 #
@@ -14,8 +14,9 @@ name: Extreme Diff daily post
 
 on:
   schedule:
-    # The game changes at midnight UTC: 6 PM Central, 7 PM in summer. This runs 23 minutes later.
-    - cron: '23 0 * * *'
+    # Each player's day ends at their own midnight. The last place on Earth reaches it at noon UTC, so the answers
+    # only go out after that: 12:23 UTC is 6:23 AM Central, 7:23 AM in summer.
+    - cron: '23 12 * * *'
   workflow_dispatch:
     inputs:
       task:
